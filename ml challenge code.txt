@@ -1,0 +1,351 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, ConfusionMatrixDisplay
+
+# ==============================
+# 2️⃣ CHARGEMENT DU JEU DE DONNÉES
+# ==============================
+df = pd.read_csv(r"C:/Users/HP/Desktop/code 213project/ml challeng/insurance.csv")
+
+# Vérification rapide
+print("✅ Données chargées avec succès !")
+print(df.head())
+
+# ==============================
+# 3️⃣ NETTOYAGE DES DONNÉES
+# ==============================
+# Suppression des valeurs manquantes
+df = df.dropna()
+
+# Gestion des valeurs extrêmes (outliers)
+df['bmi'] = df['bmi'].clip(lower=df['bmi'].quantile(0.01), upper=df['bmi'].quantile(0.99))
+df['charges'] = df['charges'].clip(lower=df['charges'].quantile(0.01), upper=df['charges'].quantile(0.99))
+
+# ==============================
+# 4️⃣ CRÉATION DE LA VARIABLE CIBLE (classification binaire)
+# ==============================
+# 1 = charge élevée, 0 = charge faible
+df['high_charge'] = (df['charges'] > df['charges'].median()).astype(int)
+
+# ==============================
+# 5️⃣ SÉPARATION DES VARIABLES
+# ==============================
+features = ['age', 'sex', 'bmi', 'children', 'smoker', 'region']
+X = df[features]
+y_reg = df['charges']        # Pour la régression (optionnel)
+y_clf = df['high_charge']    # Pour la classification
+
+# ==============================
+# 6️⃣ DIVISION TRAIN/TEST
+# ==============================
+X_train, X_test, y_reg_train, y_reg_test, y_clf_train, y_clf_test = train_test_split(
+    X, y_reg, y_clf, test_size=0.2, random_state=42, stratify=y_clf
+)
+
+# ==============================
+# 7️⃣ PRÉTRAITEMENT AUTOMATISÉ
+# ==============================
+numeric_features = ['age', 'bmi', 'children']
+categorical_features = ['sex', 'smoker', 'region']
+
+numeric_transformer = Pipeline([
+    ('scaler', StandardScaler())
+])
+
+categorical_transformer = Pipeline([
+    ('onehot', OneHotEncoder(drop='first', sparse_output=False))
+])
+
+preprocessor = ColumnTransformer([
+    ('num', numeric_transformer, numeric_features),
+    ('cat', categorical_transformer, categorical_features)
+])
+
+# ==============================
+# 8️⃣ ENTRAÎNEMENT & ÉVALUATION DES MODÈLES DE CLASSIFICATION
+# ==============================
+classifiers = {
+    "Logistic Regression": LogisticRegression(max_iter=1000, random_state=42),
+    "KNN": KNeighborsClassifier(),
+    "Decision Tree": DecisionTreeClassifier(random_state=42),
+    "Random Forest": RandomForestClassifier(n_estimators=200, random_state=42)
+}
+
+results = {}
+
+for name, model in classifiers.items():
+    print(f"\n🔹 Entraînement du modèle : {name}")
+    pipeline = Pipeline([
+        ('preprocessor', preprocessor),
+        ('model', model)
+    ])
+
+    # Entraînement
+    pipeline.fit(X_train, y_clf_train)
+
+    # Prédictions
+    y_pred = pipeline.predict(X_test)
+
+    # Évaluation
+    acc = accuracy_score(y_clf_test, y_pred)
+    results[name] = acc
+
+    print(f"✅ Accuracy : {acc:.3f}")
+    print(classification_report(y_clf_test, y_pred))
+
+    # Matrice de confusion
+    ConfusionMatrixDisplay.from_estimator(pipeline, X_test, y_clf_test)
+    plt.title(f"Matrice de confusion - {name}")
+    plt.show()
+
+# ==============================
+# 9️⃣ RÉSUMÉ GLOBAL DES PERFORMANCES
+# ==============================
+print("\n=== 🏆 Résumé des performances ===")
+for name, acc in results.items():
+    print(f"{name}: {acc:.3f}")
+
+# ==============================
+# 🔟 VISUALISATION DES SCORES
+# ==============================
+plt.figure(figsize=(8,5))
+plt.bar(results.keys(), results.values(), color='skyblue')
+plt.title("Comparaison des modèles de classification")
+plt.ylabel("Accuracy")
+plt.xticks(rotation=20)
+plt.show()
+#the hights accurency is random forest so we use this model to use hyperparameter tuning
+from sklearn.model_selection import GridSearchCV
+from sklearn.ensemble import RandomForestClassifier
+
+# Pipeline : preprocessing + modèle
+pipeline = Pipeline([
+    ('preprocessor', preprocessor),
+    ('model', RandomForestClassifier(random_state=42))
+])
+
+# Grille d’hyperparamètres à tester
+param_grid = {
+    'model__n_estimators': [100, 200, 300],
+    'model__max_depth': [None, 5, 10, 20],
+    'model__min_samples_split': [2, 5, 10],
+    'model__min_samples_leaf': [1, 2, 4]
+}
+
+# Recherche par validation croisée
+grid_search = GridSearchCV(
+    pipeline,
+    param_grid,
+    cv=5,              # 5-fold cross validation
+    scoring='accuracy',
+    n_jobs=-1,
+    verbose=2
+)
+
+grid_search.fit(X_train, y_clf_train)
+
+# Meilleurs hyperparamètres
+print("\n✅ Meilleurs hyperparamètres :")
+print(grid_search.best_params_)
+
+# Meilleure précision
+print(f"Meilleure accuracy : {grid_search.best_score_:.3f}")
+
+
+#6-
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, classification_report, confusion_matrix
+
+results_df = pd.DataFrame(list(results.items()), columns=['Modèle', 'Accuracy']).sort_values(by='Accuracy', ascending=False)
+
+print("\n=== 📊 Tableau comparatif des modèles ===")
+print(results_df)
+
+# 🏆 Trouver le meilleur modèle
+best_model_name = results_df.iloc[0]['Modèle']
+print(f"\n🏆 Le meilleur modèle est : {best_model_name}")
+
+# Récupérer le modèle correspondant
+best_model = classifiers[best_model_name]
+
+# Recréer le pipeline complet avec preprocessing
+best_pipeline = Pipeline([
+    ('preprocessor', preprocessor),
+    ('model', best_model)
+])
+
+# Réentraîner le meilleur modèle sur les données d'entraînement
+best_pipeline.fit(X_train, y_clf_train)
+
+# Prédictions finales sur le test set
+y_pred = best_pipeline.predict(X_test)
+
+# ===========================
+# 📊 Évaluation du modèle
+# ===========================
+print("\n=== Évaluation du Meilleur Modèle ===")
+print("Accuracy:", accuracy_score(y_clf_test, y_pred))
+print("Precision:", precision_score(y_clf_test, y_pred))
+print("Recall:", recall_score(y_clf_test, y_pred))
+print("F1-score:", f1_score(y_clf_test, y_pred))
+print("\nRapport détaillé :\n", classification_report(y_clf_test, y_pred))
+
+# ===========================
+# 🔹 Matrice de confusion
+# ===========================
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+cm = confusion_matrix(y_clf_test, y_pred)
+plt.figure(figsize=(5,4))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues')
+plt.title(f'Matrice de confusion - {best_model_name}')
+plt.xlabel('Prédit')
+plt.ylabel('Réel')
+plt.show()
+
+
+
+#7-
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+
+# Dictionnaire pour stocker les résultats détaillés
+detailed_results = []
+
+# Boucle sur les modèles pour recalculer toutes les métriques
+for name, model in classifiers.items():
+    pipeline = Pipeline([
+        ('preprocessor', preprocessor),
+        ('model', model)
+    ])
+    pipeline.fit(X_train, y_clf_train)
+    y_pred = pipeline.predict(X_test)
+    
+    acc = accuracy_score(y_clf_test, y_pred)
+    prec = precision_score(y_clf_test, y_pred)
+    rec = recall_score(y_clf_test, y_pred)
+    f1 = f1_score(y_clf_test, y_pred)
+    
+    detailed_results.append({
+        'Modèle': name,
+        'Accuracy': acc,
+        'Precision': prec,
+        'Recall': rec,
+        'F1-score': f1
+    })
+
+# Convertir en DataFrame
+results_df = pd.DataFrame(detailed_results).sort_values(by='Accuracy', ascending=False)
+
+# Affichage du tableau
+print("\n=== 📊 Tableau comparatif complet des modèles ===")
+print(results_df.to_string(index=False))
+
+# ===========================
+# 🎨 Visualisation graphique
+# ===========================
+plt.figure(figsize=(10,6))
+results_melted = results_df.melt(id_vars='Modèle', var_name='Métrique', value_name='Score')
+sns.barplot(x='Modèle', y='Score', hue='Métrique', data=results_melted, palette='viridis')
+plt.title("Comparaison des modèles de classification sur plusieurs métriques")
+plt.ylim(0, 1)
+plt.legend(loc='lower right')
+plt.xticks(rotation=20)
+plt.show()
+
+
+# ===========================
+# 🏆 Sélection du meilleur modèle
+# ===========================
+
+# Trouver le modèle ayant la meilleure Accuracy
+best_model_name = results_df.iloc[0]['Modèle']
+print(f"\n🏆 Le meilleur modèle est : {best_model_name}")
+
+# Récupérer le modèle correspondant
+best_model = classifiers[best_model_name]
+
+# Recréer le pipeline complet avec preprocessing
+best_pipeline = Pipeline([
+    ('preprocessor', preprocessor),
+    ('model', best_model)
+])
+# === 8. Feature Importance ===
+import numpy as np
+
+# On reprend le meilleur modèle (Random Forest par exemple)
+best_model = classifiers[best_model_name]
+
+# On crée un pipeline complet pour accéder au modèle entraîné
+best_pipeline = Pipeline([
+    ('preprocessor', preprocessor),
+    ('model', best_model)
+])
+
+# Entraînement sur toutes les données (pour calculer les importances globales)
+best_pipeline.fit(X, y_clf)
+
+# Extraire le modèle interne (RandomForest)
+rf_model = best_pipeline.named_steps['model']
+
+# Récupérer les noms des features après transformation
+# (numériques + variables catégorielles encodées)
+feature_names = (
+    numeric_features +
+    list(best_pipeline.named_steps['preprocessor']
+         .named_transformers_['cat']
+         .named_steps['onehot']
+         .get_feature_names_out(categorical_features))
+)
+
+# Obtenir les importances des features
+importances = rf_model.feature_importances_
+indices = np.argsort(importances)[::-1]
+
+# Afficher un tableau d’importance
+feature_importance_df = pd.DataFrame({
+    'Feature': np.array(feature_names)[indices],
+    'Importance': importances[indices]
+})
+
+print("\n=== 🔍 Feature Importance ===")
+print(feature_importance_df)
+
+# Visualisation
+plt.figure(figsize=(10, 5))
+sns.barplot(x='Importance', y='Feature', data=feature_importance_df, palette='crest')
+plt.title(f"Importance des variables ({best_model_name})")
+plt.xlabel("Importance")
+plt.ylabel("Variable")
+plt.show()
+
+#9_
+from sklearn.model_selection import cross_val_score, StratifiedKFold
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.pipeline import Pipeline
+
+# Pipeline complet (préprocessing + modèle)
+rf_pipeline = Pipeline([
+    ('preprocessor', preprocessor),
+    ('classifier', RandomForestClassifier(random_state=42))
+])
+
+# Définir la validation croisée (ici, 5 sous-ensembles)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+# Calculer la précision moyenne avec cross-validation
+cv_scores = cross_val_score(rf_pipeline, X, y_clf, cv=cv, scoring='accuracy')
+
+print("Résultats de la Cross-Validation (Accuracy par fold) :", cv_scores)
+print("Moyenne de la Cross-Validation :", cv_scores.mean())
+print("Écart-type :", cv_scores.std())
